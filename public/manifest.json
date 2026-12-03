@@ -1,0 +1,9 @@
+{
+  "name": "Chat Nội Bộ Công Ty",
+  "short_name": "ChatNộiBộ",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#ffffff",
+  "theme_color": "#2563eb",
+  "icons": []
+}
