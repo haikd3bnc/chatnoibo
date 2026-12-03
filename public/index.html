@@ -1,0 +1,347 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <title>Hệ Thống Chat Nội Bộ</title>
+  <link rel="manifest" href="/manifest.json">
+  <script src="/socket.io/socket.io.js"></script>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
+    body { background: #f1f5f9; height: 100vh; display: flex; flex-direction: column; overflow: hidden; }
+    
+    /* Màn hình đăng nhập */
+    #login-screen { display: flex; align-items: center; justify-content: center; height: 100vh; background: #1e293b; }
+    .login-box { background: white; padding: 2rem; border-radius: 12px; width: 90%; max-width: 380px; box-shadow: 0 10px 25px rgba(0,0,0,0.2); }
+    .login-box h2 { margin-bottom: 1.2rem; color: #0f172a; text-align: center; }
+    .login-box input { width: 100%; padding: 12px; margin-bottom: 12px; border: 1px solid #cbd5e1; border-radius: 8px; font-size: 16px; }
+    .login-box button { width: 100%; padding: 12px; background: #2563eb; color: white; border: none; border-radius: 8px; font-size: 16px; font-weight: bold; cursor: pointer; }
+
+    /* Giao diện chính */
+    #app-screen { display: none; height: 100vh; width: 100vw; }
+    .sidebar { width: 300px; background: #ffffff; border-right: 1px solid #e2e8f0; display: flex; flex-direction: column; }
+    .sidebar-header { padding: 15px; background: #1e293b; color: white; display: flex; justify-content: space-between; align-items: center; }
+    .sidebar-section { padding: 10px 15px; font-size: 12px; font-weight: bold; color: #64748b; text-transform: uppercase; background: #f8fafc; display: flex; justify-content: space-between; align-items: center; }
+    .list-container { flex: 1; overflow-y: auto; }
+    .chat-item { padding: 12px 15px; border-bottom: 1px solid #f1f5f9; cursor: pointer; display: flex; flex-direction: column; }
+    .chat-item:hover, .chat-item.active { background: #eff6ff; border-left: 4px solid #2563eb; }
+    .chat-item-title { font-weight: 600; color: #0f172a; font-size: 15px; }
+    .chat-item-sub { font-size: 12px; color: #64748b; margin-top: 2px; }
+
+    /* Khung chat */
+    .chat-area { flex: 1; display: flex; flex-direction: column; background: #e2e8f0; }
+    .chat-header { padding: 15px; background: white; border-bottom: 1px solid #cbd5e1; display: flex; align-items: center; gap: 10px; font-weight: bold; }
+    .back-btn { display: none; background: #f1f5f9; border: none; padding: 6px 12px; border-radius: 6px; cursor: pointer; font-weight: bold; }
+    .messages-box { flex: 1; padding: 15px; overflow-y: auto; display: flex; flex-direction: column; gap: 10px; }
+    .msg { max-width: 75%; padding: 10px 14px; border-radius: 12px; background: white; align-self: flex-start; box-shadow: 0 1px 2px rgba(0,0,0,0.05); word-wrap: break-word; }
+    .msg.mine { background: #2563eb; color: white; align-self: flex-end; }
+    .msg-sender { font-size: 11px; font-weight: bold; margin-bottom: 4px; color: #475569; }
+    .msg.mine .msg-sender { color: #dbeafe; text-align: right; }
+    .msg img, .msg video { max-width: 100%; max-height: 280px; border-radius: 8px; margin-top: 5px; display: block; }
+    .download-link { display: inline-block; margin-top: 4px; font-size: 12px; text-decoration: underline; color: inherit; }
+
+    /* Thanh nhập tin nhắn */
+    .input-area { padding: 10px; background: white; display: flex; gap: 8px; align-items: center; border-top: 1px solid #cbd5e1; }
+    .input-area input[type="text"] { flex: 1; padding: 10px 14px; border: 1px solid #cbd5e1; border-radius: 20px; font-size: 15px; outline: none; }
+    .btn-icon { background: #f1f5f9; border: none; padding: 10px 14px; border-radius: 20px; cursor: pointer; font-size: 16px; }
+    .btn-send { background: #2563eb; color: white; border: none; padding: 10px 18px; border-radius: 20px; font-weight: bold; cursor: pointer; }
+
+    /* Modal Admin & Tạo nhóm */
+    .modal { display: none; position: fixed; inset: 0; background: rgba(0,0,0,0.5); align-items: center; justify-content: center; z-index: 100; }
+    .modal-content { background: white; padding: 20px; border-radius: 12px; width: 90%; max-width: 400px; }
+    .modal-content input { width: 100%; padding: 10px; margin: 8px 0; border: 1px solid #cbd5e1; border-radius: 6px; }
+    .modal-actions { display: flex; justify-content: flex-end; gap: 10px; margin-top: 12px; }
+
+    /* Responsive Mobile (iPhone/Android) */
+    @media (max-width: 768px) {
+      .sidebar { width: 100%; }
+      .chat-area { display: none; width: 100%; }
+      body.mobile-chat-open .sidebar { display: none; }
+      body.mobile-chat-open .chat-area { display: flex; }
+      .back-btn { display: inline-block; }
+    }
+  </style>
+</head>
+<body>
+
+  <!-- Màn hình Đăng nhập -->
+  <div id="login-screen">
+    <div class="login-box">
+      <h2>Chat Nội Bộ Công Ty</h2>
+      <input type="text" id="login-user" placeholder="Tên đăng nhập">
+      <input type="password" id="login-pass" placeholder="Mật khẩu">
+      <button onclick="login()">Đăng Nhập</button>
+      <p id="login-error" style="color:red; margin-top:10px; font-size:14px; text-align:center;"></p>
+    </div>
+  </div>
+
+  <!-- Giao diện chính -->
+  <div id="app-screen">
+    <div class="sidebar">
+      <div class="sidebar-header">
+        <div>
+          <div id="current-user-name" style="font-weight:bold;"></div>
+          <div id="current-user-dept" style="font-size:12px; color:#94a3b8;"></div>
+        </div>
+        <div>
+          <button id="btn-admin-panel" onclick="openModal('admin-modal')" style="display:none; padding:5px 8px; border-radius:6px; border:none; background:#10b981; color:white; cursor:pointer; font-size:12px; margin-right:5px;">+ Cấp TK</button>
+          <button onclick="logout()" style="padding:5px 8px; border-radius:6px; border:none; background:#ef4444; color:white; cursor:pointer; font-size:12px;">Thoát</button>
+        </div>
+      </div>
+
+      <div class="list-container">
+        <div class="sidebar-section">
+          <span>Nhóm Phòng Ban</span>
+          <button onclick="openModal('group-modal')" style="background:#2563eb; color:white; border:none; padding:2px 8px; border-radius:4px; cursor:pointer;">+ Tạo nhóm</button>
+        </div>
+        <div id="group-list"></div>
+
+        <div class="sidebar-section">Nhân Viên (Chat Cá Nhân)</div>
+        <div id="user-list"></div>
+      </div>
+    </div>
+
+    <div class="chat-area">
+      <div class="chat-header">
+        <button class="back-btn" onclick="closeMobileChat()">← Danh sách</button>
+        <span id="room-title">Chọn một phòng ban hoặc nhân viên</span>
+      </div>
+      <div class="messages-box" id="messages-box"></div>
+      <div class="input-area" id="input-area" style="display:none;">
+        <input type="file" id="media-input" accept="image/*,video/*" style="display:none;" onchange="uploadAndSendMedia()">
+        <button class="btn-icon" onclick="document.getElementById('media-input').click()" title="Gửi Ảnh/Video">📎</button>
+        <input type="text" id="msg-input" placeholder="Nhập tin nhắn..." onkeypress="if(event.key==='Enter') sendText()">
+        <button class="btn-send" onclick="sendText()">Gửi</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal Admin Cấp Tài Khoản -->
+  <div class="modal" id="admin-modal">
+    <div class="modal-content">
+      <h3>Cấp Tài Khoản Nhân Viên Mới</h3>
+      <input type="text" id="new-fullname" placeholder="Họ và tên nhân viên (VD: Nguyễn Văn A)">
+      <input type="text" id="new-dept" placeholder="Phòng ban (VD: Kế toán, Kinh doanh)">
+      <input type="text" id="new-username" placeholder="Tên đăng nhập (VD: nva)">
+      <input type="password" id="new-password" placeholder="Mật khẩu khởi tạo">
+      <div class="modal-actions">
+        <button onclick="closeModal('admin-modal')" style="padding:8px 14px; border:none; border-radius:6px; cursor:pointer;">Hủy</button>
+        <button onclick="createUser()" style="padding:8px 14px; border:none; border-radius:6px; background:#2563eb; color:white; cursor:pointer;">Tạo tài khoản</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal Tạo Nhóm Phòng Ban -->
+  <div class="modal" id="group-modal">
+    <div class="modal-content">
+      <h3>Tạo Nhóm Phòng Ban Mới</h3>
+      <input type="text" id="new-group-name" placeholder="Tên nhóm (VD: Phòng Xuất Nhập Khẩu)">
+      <div class="modal-actions">
+        <button onclick="closeModal('group-modal')" style="padding:8px 14px; border:none; border-radius:6px; cursor:pointer;">Hủy</button>
+        <button onclick="createGroup()" style="padding:8px 14px; border:none; border-radius:6px; background:#2563eb; color:white; cursor:pointer;">Tạo nhóm</button>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    const socket = io();
+    let token = localStorage.getItem('chat_token');
+    let currentUser = JSON.parse(localStorage.getItem('chat_user') || 'null');
+    let currentRoomId = null;
+
+    if (token && currentUser) initApp();
+
+    async function login() {
+      const username = document.getElementById('login-user').value.trim();
+      const password = document.getElementById('login-pass').value;
+      const res = await fetch('/api/login', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ username, password })
+      });
+      const data = await res.json();
+      if (data.token) {
+        token = data.token;
+        currentUser = data.user;
+        localStorage.setItem('chat_token', token);
+        localStorage.setItem('chat_user', JSON.stringify(currentUser));
+        initApp();
+      } else {
+        document.getElementById('login-error').innerText = data.error;
+      }
+    }
+
+    function logout() {
+      localStorage.clear();
+      location.reload();
+    }
+
+    async function initApp() {
+      document.getElementById('login-screen').style.display = 'none';
+      document.getElementById('app-screen').style.display = 'flex';
+      document.getElementById('current-user-name').innerText = currentUser.fullname;
+      document.getElementById('current-user-dept').innerText = currentUser.department;
+      if (currentUser.role === 'admin') {
+        document.getElementById('btn-admin-panel').style.display = 'inline-block';
+      }
+      loadDirectory();
+    }
+
+    async function loadDirectory() {
+      const res = await fetch('/api/directory', {
+        headers: { 'Authorization': 'Bearer ' + token }
+      });
+      if (res.status === 401 || res.status === 403) return logout();
+      const { users, groups } = await res.json();
+
+      const groupList = document.getElementById('group-list');
+      groupList.innerHTML = '';
+      groups.forEach(g => renderGroupItem(g));
+
+      const userList = document.getElementById('user-list');
+      userList.innerHTML = '';
+      users.forEach(u => {
+        if (u.username === currentUser.username) return;
+        const dmRoomId = 'dm-' + [currentUser.username, u.username].sort().join('_');
+        const div = document.createElement('div');
+        div.className = 'chat-item';
+        div.innerHTML = `<span class="chat-item-title">${u.fullname}</span><span class="chat-item-sub">${u.department}</span>`;
+        div.onclick = () => selectRoom(dmRoomId, `${u.fullname} (${u.department})`, div);
+        userList.appendChild(div);
+      });
+    }
+
+    function renderGroupItem(g) {
+      const groupList = document.getElementById('group-list');
+      const div = document.createElement('div');
+      div.className = 'chat-item';
+      div.innerHTML = `<span class="chat-item-title"># ${g.name}</span>`;
+      div.onclick = () => selectRoom(g.id, `# ${g.name}`, div);
+      groupList.appendChild(div);
+    }
+
+    async function selectRoom(roomId, title, element) {
+      currentRoomId = roomId;
+      document.querySelectorAll('.chat-item').forEach(el => el.classList.remove('active'));
+      if (element) element.classList.add('active');
+      
+      document.getElementById('room-title').innerText = title;
+      document.getElementById('input-area').style.display = 'flex';
+      document.body.classList.add('mobile-chat-open');
+
+      socket.emit('join_room', roomId);
+
+      const res = await fetch(`/api/messages/${roomId}`, {
+        headers: { 'Authorization': 'Bearer ' + token }
+      });
+      const messages = await res.json();
+      const box = document.getElementById('messages-box');
+      box.innerHTML = '';
+      messages.forEach(appendMessage);
+    }
+
+    function closeMobileChat() {
+      document.body.classList.remove('mobile-chat-open');
+    }
+
+    function appendMessage(msg) {
+      if (msg.room_id !== currentRoomId) return;
+      const box = document.getElementById('messages-box');
+      const isMine = msg.sender_username === currentUser.username;
+      const div = document.createElement('div');
+      div.className = 'msg' + (isMine ? ' mine' : '');
+
+      let mediaHtml = '';
+      if (msg.file_type === 'image') {
+        mediaHtml = `<img src="${msg.file_url}" alt="Ảnh"><a class="download-link" href="${msg.file_url}" download>Tải ảnh về máy</a>`;
+      } else if (msg.file_type === 'video') {
+        mediaHtml = `<video src="${msg.file_url}" controls playsinline></video><a class="download-link" href="${msg.file_url}" download>Tải video về máy</a>`;
+      }
+
+      div.innerHTML = `
+        <div class="msg-sender">${msg.sender_name}</div>
+        ${msg.content ? `<div>${msg.content}</div>` : ''}
+        ${mediaHtml}
+      `;
+      box.appendChild(div);
+      box.scrollTop = box.scrollHeight;
+    }
+
+    socket.on('receive_message', appendMessage);
+    socket.on('new_group', renderGroupItem);
+
+    function sendText() {
+      const input = document.getElementById('msg-input');
+      const content = input.value.trim();
+      if (!content || !currentRoomId) return;
+      socket.emit('send_message', {
+        room_id: currentRoomId,
+        sender_username: currentUser.username,
+        sender_name: currentUser.fullname,
+        content
+      });
+      input.value = '';
+    }
+
+    async function uploadAndSendMedia() {
+      const fileInput = document.getElementById('media-input');
+      const file = fileInput.files[0];
+      if (!file || !currentRoomId) return;
+
+      const formData = new FormData();
+      formData.append('media', file);
+
+      const res = await fetch('/api/upload', {
+        method: 'POST',
+        headers: { 'Authorization': 'Bearer ' + token },
+        body: formData
+      });
+      const data = await res.json();
+      if (data.file_url) {
+        socket.emit('send_message', {
+          room_id: currentRoomId,
+          sender_username: currentUser.username,
+          sender_name: currentUser.fullname,
+          file_url: data.file_url,
+          file_type: data.file_type
+        });
+      }
+      fileInput.value = '';
+    }
+
+    async function createUser() {
+      const fullname = document.getElementById('new-fullname').value.trim();
+      const department = document.getElementById('new-dept').value.trim();
+      const username = document.getElementById('new-username').value.trim();
+      const password = document.getElementById('new-password').value;
+
+      const res = await fetch('/api/users', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + token },
+        body: JSON.stringify({ fullname, department, username, password })
+      });
+      const data = await res.json();
+      if (data.success) {
+        alert('Đã cấp tài khoản thành công!');
+        closeModal('admin-modal');
+        loadDirectory();
+      } else {
+        alert(data.error);
+      }
+    }
+
+    async function createGroup() {
+      const name = document.getElementById('new-group-name').value.trim();
+      const res = await fetch('/api/groups', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + token },
+        body: JSON.stringify({ name })
+      });
+      if (res.ok) closeModal('group-modal');
+    }
+
+    function openModal(id) { document.getElementById(id).style.display = 'flex'; }
+    function closeModal(id) { document.getElementById(id).style.display = 'none'; }
+  </script>
+</body>
+</html>
