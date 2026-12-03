@@ -1,0 +1,19 @@
+name: Kiem Tra He Thong Chat Noi Bo
+
+on:
+  push:
+    branches: [ main ]
+
+jobs:
+  build-check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Cai dat Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+      - name: Cai dat thu vien
+        run: npm install
+      - name: Kiem tra cu phap server
+        run: node --check server.js
